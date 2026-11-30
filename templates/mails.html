@@ -4,41 +4,73 @@
 {% include "_toast.html" %}
 {% set here = request.full_path.rstrip('?') %}
 
-<form method="get" action="/admin/mails" class="card card--default p-5" role="search">
+<form method="get" action="/admin/mails" id="mail-filter-form" class="card card--default p-5" role="search">
   <div class="flex items-center gap-2 flex-wrap">
     <h1 class="text-lg font-semibold">邮件管理</h1>
     <span class="text-sm text-muted">{{ boxes | length }} 个邮箱 · {{ total_all }} 封邮件</span>
-    {% if box and mailbox_created(box) %}
-    <span class="chip chip--default ml-auto" title="当前筛选邮箱的创建时间">{{ icon('plus-circle', 'size-3') }}<span class="chip__label">{{ box }} 创建于 {{ mailbox_created(box) }}</span></span>
-    {% endif %}
+    <div class="ml-auto flex items-center gap-2 flex-wrap">
+      {% if box and mailbox_created(box) %}
+      <span class="chip chip--default" title="当前筛选邮箱的创建时间">{{ icon('plus-circle', 'size-3') }}<span class="chip__label">{{ box }} 创建于 {{ mailbox_created(box) }}</span></span>
+      {% endif %}
+      <a class="button button--sm button--secondary" href="{{ url_for('admin_send', **({'from': box} if box else {})) }}">
+        {{ icon('send') }}写邮件
+      </a>
+    </div>
   </div>
-  <div class="flex gap-2.5 items-center flex-wrap mt-1">
-    <label class="search flex-1 min-w-56">
+  <div class="flex gap-2.5 items-center flex-wrap mt-2">
+    <label class="search flex-1 min-w-52">
       {{ icon('search') }}
       <input type="search" name="q" value="{{ q }}" placeholder="搜索主题、发件人、收件人…"
-             aria-label="搜索邮件" autofocus>
+             aria-label="搜索邮件">
     </label>
-    <select name="box" class="select max-w-full sm:max-w-72" aria-label="按邮箱筛选">
-      <option value="">全部邮箱</option>
-      {% for b in boxes %}
-      <option value="{{ b }}"{% if b == box %} selected{% endif %}>{{ b }}{% if notes.get(b) %}({{ notes[b] }}){% endif %} · {{ box_counts.get(b, 0) }}</option>
-      {% endfor %}
+
+    {# 可搜索邮箱筛选框 #}
+    <input type="hidden" name="box" id="box-value" value="{{ box }}">
+    <div class="relative w-full sm:w-72" id="box-combo">
+      <div class="search">
+        {{ icon('mail') }}
+        <input id="box-search" type="text" autocomplete="off" spellcheck="false"
+               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="box-listbox"
+               value="{{ (box ~ (' (' ~ notes[box] ~ ')' if notes.get(box) else '')) if box else '' }}"
+               placeholder="筛选邮箱（全部邮箱）…">
+        <button type="button" id="box-clear" class="button button--sm button--ghost button--icon-only text-muted{% if not box %} hidden{% endif %}"
+                aria-label="清空邮箱筛选" tabindex="-1">{{ icon('x', 'size-3.5') }}</button>
+        <button type="button" id="box-toggle" class="button button--sm button--ghost button--icon-only text-muted"
+                aria-label="展开邮箱列表" tabindex="-1">{{ icon('chevron-down', 'size-4') }}</button>
+      </div>
+      <div id="box-listbox" role="listbox"
+           class="hidden absolute left-0 right-0 z-40 mt-1.5 max-h-64 overflow-y-auto rounded-2xl border border-border bg-overlay p-1.5 text-overlay-foreground shadow-overlay">
+      </div>
+    </div>
+
+    <select name="days" class="select" aria-label="按时间筛选">
+      <option value="">全部时间</option>
+      <option value="1"{% if days_filter == '1' %} selected{% endif %}>今天</option>
+      <option value="7"{% if days_filter == '7' %} selected{% endif %}>近 7 天</option>
+      <option value="30"{% if days_filter == '30' %} selected{% endif %}>近 30 天</option>
     </select>
+  </div>
+  <div class="flex gap-3 items-center flex-wrap mt-3">
     <label class="check-label">
       <input type="checkbox" name="body" value="1" class="check"{% if body %} checked{% endif %}>搜索正文
     </label>
     <label class="check-label">
       <input type="checkbox" name="unread" value="1" class="check"{% if unread_only %} checked{% endif %}>仅未读
     </label>
-    <button class="button button--primary" type="submit">{{ icon('search') }}搜索</button>
-    {% if base_args %}<a class="button button--ghost text-muted" href="/admin/mails">重置</a>{% endif %}
+    <label class="check-label">
+      <input type="checkbox" name="code" value="1" class="check"{% if code_only %} checked{% endif %}>仅验证码
+    </label>
+    <div class="ml-auto flex items-center gap-2">
+      {% if base_args %}<a class="button button--sm button--ghost text-muted" href="/admin/mails">重置</a>{% endif %}
+      <button class="button button--sm button--primary" type="submit">{{ icon('search') }}搜索</button>
+    </div>
   </div>
 </form>
 
 {% if body_truncated %}
 <div class="alert alert--warning mt-4" role="alert">
   <div class="alert__content"><div class="alert__description">
-    全文搜索只扫描了最新的 {{ body_scan_max }} 封邮件的正文,更早的邮件只匹配了主题/发件人/收件人。可先按邮箱筛选缩小范围。
+    全文搜索只扫描了最新的 {{ body_scan_max }} 封邮件的正文，更早的邮件只匹配了主题/发件人/收件人。可先按邮箱或时间筛选缩小范围。
   </div></div>
 </div>
 {% endif %}
@@ -53,7 +85,7 @@
     </label>
     {% endif %}
     <span class="text-muted">
-      {% if q or box or unread_only %}找到 {{ total }} 封{% else %}共 {{ total }} 封{% endif %}
+      {% if base_args %}找到 {{ total }} 封{% else %}共 {{ total }} 封{% endif %}
       <span class="opacity-60">· {{ elapsed }} ms</span>
     </span>
     {% if mails %}
@@ -66,6 +98,7 @@
   <ul class="row-list">
     {% for m in mails %}
     {% set view_url = url_for('admin_mail_view', box=m.box, key=m.key, back=here) %}
+    {% set rel = m.ts | rel_time %}
     <li class="flex gap-3 px-5 py-3.5 hover:bg-surface-hover transition-colors">
       <input type="checkbox" name="item" value="{{ m.box }}|{{ m.key }}"
              class="mail-check check mt-1" aria-label="选择这封邮件">
@@ -74,29 +107,34 @@
           {% if m.unread %}<span class="size-2 shrink-0 rounded-full bg-accent" title="未读" aria-label="未读"></span>{% endif %}
           <a class="min-w-0 truncate hover:underline underline-offset-4 decoration-muted/50 {{ 'font-semibold' if m.unread else 'font-medium' }}"
              href="{{ view_url }}" title="{{ m.subject }}">{{ m.subject }}</a>
-          <time class="ml-auto shrink-0 text-xs tabular-nums text-muted">{{ m.date }}</time>
+          <time class="ml-auto shrink-0 text-xs tabular-nums text-muted" title="{{ m.date }}">
+            {% if rel %}<span class="font-medium text-foreground/80">{{ rel }}</span> · {% endif %}{{ m.date }}
+          </time>
         </div>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs text-muted">
           <span class="min-w-0 break-all">{{ m.from or '(无发件人)' }}</span>
           <a class="chip chip--default hover:bg-default-hover"
-             href="{{ url_for('admin_mails', box=m.box, q=q or None, body='1' if body else None, unread='1' if unread_only else None) }}"
+             href="{{ url_for('admin_mails', box=m.box, q=q or None, body='1' if body else None, unread='1' if unread_only else None, code='1' if code_only else None, days=days_filter or None) }}"
              title="只看这个邮箱">{{ icon('mail', 'size-3') }}<span class="chip__label">{{ m.box }}</span></a>
           {% if notes.get(m.box) %}<span class="text-accent-soft-foreground wrap-anywhere">{{ notes[m.box] }}</span>{% endif %}
         </div>
         {% if m.code or m.magic_link %}
         <div class="flex flex-wrap items-center gap-2 mt-2">
           {% if m.code %}
-          <span class="code-sm">{{ m.code }}</span>
+          <button type="button" class="code-sm copy-btn cursor-pointer" data-code="{{ m.code }}" title="点击复制验证码">{{ m.code }}</button>
           <button class="button button--sm button--secondary copy-btn" type="button" data-code="{{ m.code }}">{{ icon('copy') }}复制验证码</button>
           {% endif %}
           {% if m.magic_link %}
-          <button class="button button--sm button--tertiary copy-btn" type="button" data-code="{{ m.magic_link }}">{{ icon('copy') }}复制登录链接</button>
+          <button class="button button--sm button--tertiary copy-btn" type="button" data-code="{{ m.magic_link }}">{{ icon('copy') }}复制A/登录链接</button>
           {% endif %}
         </div>
         {% endif %}
       </div>
       <div class="flex flex-col sm:flex-row gap-1.5 shrink-0 items-end sm:items-start">
         <a class="button button--sm button--tertiary" href="{{ view_url }}" aria-label="查看">{{ icon('eye') }}<span class="max-sm:hidden">查看</span></a>
+        <a class="button button--sm button--tertiary button--icon-only"
+           href="{{ url_for('admin_send', reply_box=m.box, reply_key=m.key) }}"
+           title="回复" aria-label="回复">{{ icon('reply') }}</a>
         <button class="button button--sm button--danger-soft button--icon-only single-del" type="button"
                 data-item="{{ m.box }}|{{ m.key }}" title="删除" aria-label="删除">{{ icon('trash') }}</button>
       </div>
@@ -107,7 +145,7 @@
   <div class="flex flex-col items-center py-14 text-center">
     <span class="flex size-14 items-center justify-center rounded-full bg-default text-muted">{{ icon('inbox', 'size-6') }}</span>
     <p class="mt-3 text-sm text-muted">
-      {% if q or box or unread_only %}没有匹配的邮件,换个关键词试试。{% else %}还没有任何邮件{% endif %}
+      {% if base_args %}没有匹配的邮件，换个筛选条件试试。{% else %}还没有任何邮件{% endif %}
     </p>
   </div>
   {% endif %}
@@ -136,6 +174,166 @@
 
 <script>
 (function () {
+  // ---------- 可搜索邮箱筛选框 ----------
+  var allBoxes = {{ boxes | tojson }};
+  var boxCounts = {{ box_counts | tojson }};
+  var boxNotes = {{ notes | tojson }};
+  var hidden = document.getElementById('box-value');
+  var search = document.getElementById('box-search');
+  var listbox = document.getElementById('box-listbox');
+  var combo = document.getElementById('box-combo');
+  var clearBtn = document.getElementById('box-clear');
+  var toggleBtn = document.getElementById('box-toggle');
+
+  if (hidden && search && listbox && combo) {
+    var items = [{ email: '', note: '', count: {{ total_all }}, label: '', hay: '全部邮箱 all' }].concat(
+      allBoxes.map(function (email) {
+        var note = boxNotes[email] || '';
+        return {
+          email: email,
+          note: note,
+          count: boxCounts[email] || 0,
+          label: note ? (email + ' (' + note + ')') : email,
+          hay: (email + ' ' + note).toLowerCase()
+        };
+      })
+    );
+    var filtered = items;
+    var activeIdx = -1;
+    var isOpen = false;
+    var MAX_RENDER = 100;
+
+    function labelFor(email) {
+      if (!email) return '';
+      var n = boxNotes[email];
+      return n ? (email + ' (' + n + ')') : email;
+    }
+    function syncClear() {
+      if (clearBtn) clearBtn.classList.toggle('hidden', !search.value && !hidden.value);
+    }
+    function renderList(query) {
+      var q = (query || '').trim().toLowerCase();
+      filtered = q ? items.filter(function (it) { return it.email && it.hay.indexOf(q) !== -1; }) : items;
+      listbox.innerHTML = '';
+      activeIdx = -1;
+      if (!filtered.length) {
+        var empty = document.createElement('div');
+        empty.className = 'px-3 py-5 text-center text-xs text-muted';
+        empty.textContent = '没有匹配的邮箱';
+        listbox.appendChild(empty);
+        return;
+      }
+      var limit = Math.min(filtered.length, MAX_RENDER);
+      var current = hidden.value;
+      for (var i = 0; i < limit; i++) {
+        var it = filtered[i];
+        var opt = document.createElement('button');
+        opt.type = 'button';
+        opt.setAttribute('role', 'option');
+        var selected = it.email === current;
+        opt.setAttribute('aria-selected', selected ? 'true' : 'false');
+        opt.className = 'flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors hover:bg-default' +
+                        (selected ? ' bg-accent-soft/60 font-medium' : '');
+        var left = document.createElement('div');
+        left.className = 'min-w-0 flex-1';
+        var main = document.createElement('div');
+        main.className = (it.email ? 'font-mono ' : '') + 'truncate text-sm';
+        main.textContent = it.email || '全部邮箱';
+        left.appendChild(main);
+        if (it.note) {
+          var sub = document.createElement('div');
+          sub.className = 'text-xs text-muted truncate';
+          sub.textContent = it.note;
+          left.appendChild(sub);
+        }
+        opt.appendChild(left);
+        var cnt = document.createElement('span');
+        cnt.className = 'text-xs text-muted tabular-nums shrink-0';
+        cnt.textContent = it.count;
+        opt.appendChild(cnt);
+        opt.addEventListener('mousedown', (function (item) {
+          return function (e) { e.preventDefault(); selectItem(item); };
+        })(it));
+        listbox.appendChild(opt);
+      }
+      if (filtered.length > MAX_RENDER) {
+        var more = document.createElement('div');
+        more.className = 'px-2.5 py-1.5 text-center text-xs text-muted';
+        more.textContent = '仅显示前 ' + MAX_RENDER + ' 个，请继续输入缩小范围';
+        listbox.appendChild(more);
+      }
+    }
+    function openList(query) {
+      renderList(query);
+      listbox.classList.remove('hidden');
+      search.setAttribute('aria-expanded', 'true');
+      isOpen = true;
+    }
+    function closeList(restore) {
+      listbox.classList.add('hidden');
+      search.setAttribute('aria-expanded', 'false');
+      isOpen = false;
+      activeIdx = -1;
+      if (restore) {
+        var typed = search.value.trim().toLowerCase();
+        if (!typed) {
+          hidden.value = '';
+        } else {
+          var exact = items.find(function (it) { return it.email && it.email.toLowerCase() === typed; });
+          if (exact) {
+            hidden.value = exact.email;
+            search.value = exact.label;
+          } else {
+            search.value = labelFor(hidden.value);
+          }
+        }
+      }
+      syncClear();
+    }
+    function selectItem(item) {
+      hidden.value = item.email;
+      search.value = item.label;
+      closeList(false);
+    }
+    function highlight(idx) {
+      var opts = listbox.querySelectorAll('[role="option"]');
+      if (!opts.length) return;
+      if (idx < 0) idx = opts.length - 1;
+      if (idx >= opts.length) idx = 0;
+      activeIdx = idx;
+      for (var i = 0; i < opts.length; i++) opts[i].classList.toggle('bg-default', i === activeIdx);
+      opts[activeIdx].scrollIntoView({ block: 'nearest' });
+    }
+    search.addEventListener('focus', function () { search.select(); openList(''); syncClear(); });
+    search.addEventListener('input', function () { openList(search.value); syncClear(); });
+    search.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); if (!isOpen) openList(''); highlight(activeIdx + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); if (!isOpen) openList(''); highlight(activeIdx - 1); }
+      else if (e.key === 'Enter' && isOpen && !e.isComposing) {
+        e.preventDefault();
+        var pick = activeIdx >= 0 ? filtered[activeIdx] : (filtered.length === 1 ? filtered[0] : null);
+        if (pick) selectItem(pick);
+      } else if (e.key === 'Escape' && isOpen) { e.preventDefault(); closeList(true); }
+    });
+    if (clearBtn) clearBtn.addEventListener('mousedown', function (e) {
+      e.preventDefault();
+      hidden.value = '';
+      search.value = '';
+      search.focus();
+      openList('');
+      syncClear();
+    });
+    if (toggleBtn) toggleBtn.addEventListener('mousedown', function (e) {
+      e.preventDefault();
+      if (isOpen) closeList(true); else { search.focus(); openList(''); }
+    });
+    document.addEventListener('click', function (e) {
+      if (isOpen && !combo.contains(e.target)) closeList(true);
+    });
+    syncClear();
+  }
+
+  // ---------- 批量与单封删除 ----------
   var form = document.getElementById('bulk-form');
   var all = document.getElementById('select-all');
   var del = document.getElementById('bulk-delete');
@@ -161,7 +359,7 @@
     e.preventDefault();
     var n = form.querySelectorAll('.mail-check:checked').length;
     if (!n) return;
-    uiConfirm('将从服务器上永久删除选中的 ' + n + ' 封邮件,无法恢复。',
+    uiConfirm('将从服务器上永久删除选中的 ' + n + ' 封邮件，无法恢复。',
               { title: '删除邮件', ok: '删除 ' + n + ' 封', danger: true })
       .then(function (yes) { if (yes) form.submit(); });
   });
@@ -169,7 +367,7 @@
   document.addEventListener('click', function (e) {
     var btn = e.target.closest('.single-del');
     if (!btn) return;
-    uiConfirm('将从服务器上永久删除这封邮件,无法恢复。', { title: '删除邮件', ok: '删除', danger: true })
+    uiConfirm('将从服务器上永久删除这封邮件，无法恢复。', { title: '删除邮件', ok: '删除', danger: true })
       .then(function (yes) {
         if (!yes) return;
         single.querySelector('input[name=item]').value = btn.getAttribute('data-item');

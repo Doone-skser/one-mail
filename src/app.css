@@ -20,6 +20,7 @@
 @import "@heroui/styles/components/card.css" layer(components);
 @import "@heroui/styles/components/chip.css" layer(components);
 @import "@heroui/styles/components/input.css" layer(components);
+@import "@heroui/styles/components/textarea.css" layer(components);
 @import "@heroui/styles/components/link.css" layer(components);
 @import "@heroui/styles/components/alert.css" layer(components);
 @import "@heroui/styles/components/separator.css" layer(components);
@@ -100,13 +101,13 @@
 
   /* 卡片/弹窗里的输入控件:HeroUI 深色主题下输入框底色和卡片相同会"隐身",
      这里改用 secondary 风格(灰色实底、无描边),和 HeroUI 在 surface 上的推荐用法一致 */
-  :is(.card, .dlg) :is(.input, .select, .search) {
+  :is(.card, .dlg) :is(.input, .textarea, .select, .search) {
     background-color: var(--default);
     border-color: transparent;
     box-shadow: none;
     &:hover { background-color: var(--default-hover); border-color: transparent; }
   }
-  :is(.card, .dlg) :is(.input, .select):focus,
+  :is(.card, .dlg) :is(.input, .textarea, .select):focus,
   :is(.card, .dlg) .search:focus-within { background-color: var(--default); }
 
   /* 原生复选框:主色勾选 */
@@ -178,13 +179,17 @@
   .stat__value { @apply text-3xl font-semibold tracking-tight tabular-nums; }
   .stat__sub { @apply text-xs text-muted; }
 
-  /* 柱状图:单序列,主色细柱,4px 圆角顶,悬停显示数值 */
+  /* 柱状图:单序列,主色细柱,4px 圆角顶,悬停显示数值;支持 7 天与 30 天 */
   .bars { @apply grid h-44 items-end gap-2; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .bars--dense { @apply gap-1; }
+  .bars--sm { @apply h-32; }
   .bar { @apply relative flex h-full flex-col items-center justify-end; }
   .bar__fill {
     @apply w-full max-w-10 rounded-t-[4px] bg-accent/70 transition-colors;
     min-height: 2px;
   }
+  .bar--success .bar__fill { @apply bg-success/70; }
+  .bar--success:hover .bar__fill, .bar--success.bar--today .bar__fill { @apply bg-success; }
   .bar:hover .bar__fill, .bar--today .bar__fill { @apply bg-accent; }
   .bar__tip {
     @apply pointer-events-none absolute z-10 rounded-lg bg-overlay px-2 py-1

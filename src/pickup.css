@@ -43,6 +43,18 @@
 }
 
 @layer components {
+  /* 轻量搜索框 */
+  .search {
+    @apply flex items-center gap-2 rounded-field border border-transparent bg-default px-3 text-field-foreground;
+    transition: background-color 150ms ease, border-color 150ms ease;
+    &:hover { background-color: var(--default-hover); }
+    &:focus-within { @apply status-focused-field; border-color: var(--field-border-focus); background-color: var(--default); }
+    & input {
+      @apply min-w-0 flex-1 bg-transparent py-2 text-base outline-none placeholder:text-field-placeholder sm:text-sm;
+    }
+    & svg { @apply size-4 shrink-0 text-muted; }
+  }
+
   /* 验证码大字:等宽 + 等宽数字,拉开字距方便抄写 */
   .code-big {
     font-family: var(--font-mono);

@@ -8,7 +8,8 @@
 <section class="card card--default mt-3">
   <div class="card__content items-center py-6 text-center">
     <div class="text-sm text-muted">验证码</div>
-    <span class="code-big code-hero-big">{{ code }}</span>
+    <button type="button" class="code-big code-hero-big copy-btn cursor-pointer hover:text-accent transition-colors"
+            data-code="{{ code }}" title="点击复制验证码">{{ code }}</button>
     <button class="button button--primary copy-btn mt-3" type="button" data-code="{{ code }}">{{ icon('copy') }}复制验证码</button>
   </div>
 </section>
@@ -39,11 +40,11 @@
   </div>
 </section>
 
-{% if html_body %}
+{% if view_mode == 'html' and html_body %}
 <div class="alert alert--default mt-4 items-center" role="status">
   <div class="alert__content">
     <div class="alert__title">{% if remote %}远端图片已加载{% else %}远端图片未加载{% endif %}</div>
-    <div class="alert__description">{% if remote %}发件人可能得知这封邮件已被打开。{% else %}为保护隐私,默认不加载邮件里的外部图片。{% endif %}</div>
+    <div class="alert__description">{% if remote %}发件人可能得知这封邮件已被打开。{% else %}为保护隐私，默认不加载邮件里的外部图片。{% endif %}</div>
   </div>
   {% if remote %}
   <a class="button button--sm button--tertiary" href="{{ request.path }}">点击屏蔽</a>
@@ -54,12 +55,22 @@
 {% endif %}
 
 <section class="card card--default mt-4">
-  <div class="card__content">
-    {% if text_body %}
-    <pre class="mail-text">{{ text_body }}</pre>
-    {% elif html_body %}
+  <div class="card__content gap-3">
+    {% if has_both %}
+    <div class="flex items-center justify-end gap-1">
+      <div class="inline-flex rounded-xl bg-default p-0.5 gap-0.5 text-xs" role="group" aria-label="正文格式切换">
+        <a class="button button--sm {{ 'button--primary' if view_mode == 'html' else 'button--ghost text-muted' }}"
+           href="{{ request.path }}">HTML</a>
+        <a class="button button--sm {{ 'button--primary' if view_mode == 'text' else 'button--ghost text-muted' }}"
+           href="{{ request.path }}?mode=text">纯文本</a>
+      </div>
+    </div>
+    {% endif %}
+    {% if view_mode == 'html' and html_body %}
     <iframe id="mailframe" class="htmlmail" sandbox="allow-same-origin"
             srcdoc="{{ html_body }}" title="邮件正文"></iframe>
+    {% elif view_mode == 'text' and text_body %}
+    <pre class="mail-text">{{ text_body }}</pre>
     {% else %}
     <p class="text-sm text-muted">(此邮件没有正文)</p>
     {% endif %}
@@ -83,7 +94,7 @@
 </section>
 {% endif %}
 
-{% if html_body and not text_body %}
+{% if view_mode == 'html' and html_body %}
 <script>
 // iframe 高度自适应内容(allow-same-origin 下可读 contentDocument;量不到保持 70vh)
 (function () {

@@ -1,0 +1,357 @@
+{% extends "admin_base.html" %}
+{% block container_class %}max-w-4xl{% endblock %}
+{% block title %}发送邮件{% endblock %}
+{% block content %}
+{% include "_toast.html" %}
+
+<div class="flex items-center justify-between gap-3 flex-wrap mb-4">
+  <div class="flex items-center gap-2">
+    <h1 class="text-lg font-semibold">发送邮件</h1>
+    <span class="text-sm text-muted">从本服务器任意托管邮箱发出</span>
+  </div>
+  <div class="flex items-center gap-2">
+    <a class="button button--sm button--secondary" href="{{ url_for('admin_sent') }}">
+      {{ icon('list') }}已发邮件{% if sent_total %}<span class="tabular-nums">({{ sent_total }})</span>{% endif %}
+    </a>
+  </div>
+</div>
+
+<form method="post" action="{{ url_for('admin_send') }}" enctype="multipart/form-data"
+      id="send-form" class="card card--default p-6 gap-4">
+  <input type="hidden" name="csrf" value="{{ session['csrf'] }}">
+  <input type="hidden" name="in_reply_to" value="{{ form.in_reply_to }}">
+
+  <div>
+    <div class="flex items-center justify-between gap-2">
+      <label class="field-label" for="from-search">发件邮箱</label>
+      <span class="text-xs text-muted mb-1.5 tabular-nums">共 {{ boxes | length }} 个邮箱，支持按地址或备注搜索</span>
+    </div>
+    <input type="hidden" id="from-addr" name="from_addr" value="{{ form.from_addr }}" required>
+    <div class="relative" id="from-combo">
+      <div class="search">
+        {{ icon('mail') }}
+        <input id="from-search" type="text" autocomplete="off" spellcheck="false"
+               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="from-listbox"
+               value="{{ form.from_addr }}{% if notes.get(form.from_addr) %} ({{ notes[form.from_addr] }}){% endif %}"
+               placeholder="输入邮箱地址或备注搜索…">
+        <button type="button" id="from-clear" class="button button--sm button--ghost button--icon-only text-muted hidden"
+                aria-label="清空搜索" tabindex="-1">{{ icon('x', 'size-3.5') }}</button>
+        <button type="button" id="from-toggle" class="button button--sm button--ghost button--icon-only text-muted"
+                aria-label="展开邮箱列表" tabindex="-1">{{ icon('chevron-down', 'size-4') }}</button>
+      </div>
+      <div id="from-listbox" role="listbox"
+           class="hidden absolute left-0 right-0 z-40 mt-1.5 max-h-64 overflow-y-auto rounded-2xl border border-border bg-overlay p-1.5 text-overlay-foreground shadow-overlay">
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="flex items-center justify-between gap-2">
+      <label class="field-label" for="to-addr">收件人</label>
+      <button type="button" id="toggle-cc" class="link text-xs text-muted mb-1.5">
+        {% if form.cc_addr or form.bcc_addr %}隐藏抄送 / 密送{% else %}添加抄送 / 密送{% endif %}
+      </button>
+    </div>
+    <input id="to-addr" name="to_addr" type="text" class="input input--full-width"
+           value="{{ form.to_addr }}" placeholder="recipient@example.com（多个地址用逗号分隔）"
+           required autocomplete="off">
+  </div>
+
+  <div id="cc-bcc-box" class="grid gap-4 sm:grid-cols-2{% if not form.cc_addr and not form.bcc_addr %} hidden{% endif %}">
+    <div>
+      <label class="field-label" for="cc-addr">抄送 (Cc)</label>
+      <input id="cc-addr" name="cc_addr" type="text" class="input input--full-width"
+             value="{{ form.cc_addr }}" placeholder="可选，多个地址用逗号分隔" autocomplete="off">
+    </div>
+    <div>
+      <label class="field-label" for="bcc-addr">密送 (Bcc)</label>
+      <input id="bcc-addr" name="bcc_addr" type="text" class="input input--full-width"
+             value="{{ form.bcc_addr }}" placeholder="可选，不对其他收件人可见" autocomplete="off">
+    </div>
+  </div>
+
+  <div>
+    <label class="field-label" for="subject">主题</label>
+    <input id="subject" name="subject" type="text" class="input input--full-width"
+           value="{{ form.subject }}" placeholder="邮件主题" required maxlength="300">
+  </div>
+
+  <div>
+    <div class="flex items-center justify-between gap-2 mb-1.5">
+      <label class="field-label mb-0" for="body">正文</label>
+      <div class="flex items-center gap-3 text-xs text-muted">
+        <label class="check-label text-xs">
+          <input type="radio" name="body_type" value="text" class="check"
+                 {% if form.body_type != 'html' %} checked{% endif %}>纯文本
+        </label>
+        <label class="check-label text-xs">
+          <input type="radio" name="body_type" value="html" class="check"
+                 {% if form.body_type == 'html' %} checked{% endif %}>HTML
+        </label>
+      </div>
+    </div>
+    <textarea id="body" name="body" rows="11"
+              class="textarea textarea--full-width leading-relaxed"
+              placeholder="输入邮件正文…">{{ form.body }}</textarea>
+  </div>
+
+  <div>
+    <label class="field-label" for="attachments">附件（可选）</label>
+    <input id="attachments" name="attachments" type="file" multiple
+           class="input input--full-width py-2 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-accent-soft file:px-3 file:py-1 file:text-xs file:font-medium file:text-accent-soft-foreground">
+    <p class="field-hint" id="att-hint">最多 {{ att_count_max }} 个文件，总大小不超过 {{ att_max_mb }} MB。</p>
+  </div>
+
+  <div class="flex items-center justify-end gap-2 pt-2 border-t border-separator">
+    <a class="button button--tertiary" href="{{ url_for('admin_sent') }}">查看已发</a>
+    <button type="submit" id="send-btn" class="button button--primary">
+      {{ icon('send') }}<span id="send-btn-text">发送邮件</span>
+    </button>
+  </div>
+</form>
+
+<script>
+(function () {
+  // ---------- 可搜索发件邮箱下拉框 ----------
+  var allBoxes = {{ boxes | tojson }};
+  var boxNotes = {{ notes | tojson }};
+  var hiddenInput = document.getElementById('from-addr');
+  var searchInput = document.getElementById('from-search');
+  var listbox = document.getElementById('from-listbox');
+  var combo = document.getElementById('from-combo');
+  var clearBtn = document.getElementById('from-clear');
+  var toggleBtn = document.getElementById('from-toggle');
+
+  if (hiddenInput && searchInput && listbox && combo) {
+    var items = allBoxes.map(function (email) {
+      var note = boxNotes[email] || '';
+      return {
+        email: email,
+        note: note,
+        label: note ? (email + ' (' + note + ')') : email,
+        hay: (email + ' ' + note).toLowerCase()
+      };
+    });
+    var filtered = items;
+    var activeIdx = -1;
+    var isOpen = false;
+    var MAX_RENDER = 100;
+
+    function labelFor(email) {
+      var n = boxNotes[email];
+      return n ? (email + ' (' + n + ')') : email;
+    }
+
+    function syncClear() {
+      if (clearBtn) clearBtn.classList.toggle('hidden', !searchInput.value);
+    }
+
+    function renderList(query) {
+      var q = (query || '').trim().toLowerCase();
+      filtered = q ? items.filter(function (it) { return it.hay.indexOf(q) !== -1; }) : items;
+      listbox.innerHTML = '';
+      activeIdx = -1;
+      if (!filtered.length) {
+        var empty = document.createElement('div');
+        empty.className = 'px-3 py-6 text-center text-sm text-muted';
+        empty.textContent = '没有匹配的发件邮箱';
+        listbox.appendChild(empty);
+        return;
+      }
+      var limit = Math.min(filtered.length, MAX_RENDER);
+      var current = hiddenInput.value;
+      for (var i = 0; i < limit; i++) {
+        var it = filtered[i];
+        var opt = document.createElement('button');
+        opt.type = 'button';
+        opt.setAttribute('role', 'option');
+        opt.setAttribute('data-idx', String(i));
+        var selected = it.email === current;
+        opt.setAttribute('aria-selected', selected ? 'true' : 'false');
+        opt.className = 'flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-sm transition-colors hover:bg-default' +
+                        (selected ? ' bg-accent-soft/60 font-medium' : '');
+        var left = document.createElement('div');
+        left.className = 'min-w-0 flex-1';
+        var mailEl = document.createElement('div');
+        mailEl.className = 'font-mono text-sm truncate';
+        mailEl.textContent = it.email;
+        left.appendChild(mailEl);
+        if (it.note) {
+          var noteEl = document.createElement('div');
+          noteEl.className = 'text-xs text-muted truncate';
+          noteEl.textContent = it.note;
+          left.appendChild(noteEl);
+        }
+        opt.appendChild(left);
+        if (selected) {
+          var mark = document.createElement('span');
+          mark.className = 'text-xs text-accent shrink-0';
+          mark.textContent = '当前';
+          opt.appendChild(mark);
+        }
+        opt.addEventListener('mousedown', (function (item) {
+          return function (e) {
+            e.preventDefault();
+            selectItem(item);
+          };
+        })(it));
+        listbox.appendChild(opt);
+      }
+      if (filtered.length > MAX_RENDER) {
+        var more = document.createElement('div');
+        more.className = 'px-2.5 py-1.5 text-center text-xs text-muted';
+        more.textContent = '仅显示前 ' + MAX_RENDER + ' 个，共匹配 ' + filtered.length + ' 个，请继续输入缩小范围';
+        listbox.appendChild(more);
+      }
+    }
+
+    function openList(query) {
+      renderList(query);
+      listbox.classList.remove('hidden');
+      searchInput.setAttribute('aria-expanded', 'true');
+      isOpen = true;
+    }
+
+    function closeList(restore) {
+      listbox.classList.add('hidden');
+      searchInput.setAttribute('aria-expanded', 'false');
+      isOpen = false;
+      activeIdx = -1;
+      if (restore) {
+        var typed = searchInput.value.trim().toLowerCase();
+        var exact = items.find(function (it) { return it.email.toLowerCase() === typed; });
+        if (exact) {
+          hiddenInput.value = exact.email;
+          searchInput.value = exact.label;
+        } else if (hiddenInput.value) {
+          searchInput.value = labelFor(hiddenInput.value);
+        }
+      }
+      syncClear();
+    }
+
+    function selectItem(item) {
+      hiddenInput.value = item.email;
+      searchInput.value = item.label;
+      closeList(false);
+    }
+
+    function highlight(idx) {
+      var opts = listbox.querySelectorAll('[role="option"]');
+      if (!opts.length) return;
+      if (idx < 0) idx = opts.length - 1;
+      if (idx >= opts.length) idx = 0;
+      activeIdx = idx;
+      for (var i = 0; i < opts.length; i++) {
+        opts[i].classList.toggle('bg-default', i === activeIdx);
+      }
+      opts[activeIdx].scrollIntoView({ block: 'nearest' });
+    }
+
+    searchInput.addEventListener('focus', function () {
+      searchInput.select();
+      openList('');
+      syncClear();
+    });
+
+    searchInput.addEventListener('input', function () {
+      openList(searchInput.value);
+      syncClear();
+    });
+
+    searchInput.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (!isOpen) openList(searchInput.value === labelFor(hiddenInput.value) ? '' : searchInput.value);
+        highlight(activeIdx + 1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!isOpen) openList('');
+        highlight(activeIdx - 1);
+      } else if (e.key === 'Enter' && isOpen && !e.isComposing) {
+        e.preventDefault();
+        var pick = activeIdx >= 0 ? filtered[activeIdx] : (filtered.length === 1 ? filtered[0] : null);
+        if (pick) selectItem(pick);
+      } else if (e.key === 'Escape' && isOpen) {
+        e.preventDefault();
+        closeList(true);
+      }
+    });
+
+    if (clearBtn) {
+      clearBtn.addEventListener('mousedown', function (e) {
+        e.preventDefault();
+        searchInput.value = '';
+        searchInput.focus();
+        openList('');
+        syncClear();
+      });
+    }
+
+    if (toggleBtn) {
+      toggleBtn.addEventListener('mousedown', function (e) {
+        e.preventDefault();
+        if (isOpen) {
+          closeList(true);
+        } else {
+          searchInput.focus();
+          openList('');
+        }
+      });
+    }
+
+    document.addEventListener('click', function (e) {
+      if (isOpen && !combo.contains(e.target)) closeList(true);
+    });
+
+    syncClear();
+  }
+
+  var toggle = document.getElementById('toggle-cc');
+  var box = document.getElementById('cc-bcc-box');
+  if (toggle && box) {
+    toggle.addEventListener('click', function () {
+      var hidden = box.classList.toggle('hidden');
+      toggle.textContent = hidden ? '添加抄送 / 密送' : '隐藏抄送 / 密送';
+      if (!hidden) document.getElementById('cc-addr').focus();
+    });
+  }
+  var fileInput = document.getElementById('attachments');
+  var hint = document.getElementById('att-hint');
+  var maxBytes = {{ att_max_mb * 1024 * 1024 }};
+  var maxCount = {{ att_count_max }};
+  if (fileInput && hint) {
+    fileInput.addEventListener('change', function () {
+      var files = fileInput.files || [];
+      if (!files.length) {
+        hint.textContent = '最多 ' + maxCount + ' 个文件，总大小不超过 {{ att_max_mb }} MB。';
+        hint.classList.remove('text-danger');
+        return;
+      }
+      var total = 0;
+      for (var i = 0; i < files.length; i++) total += files[i].size;
+      var mb = (total / 1024 / 1024).toFixed(2);
+      if (files.length > maxCount) {
+        hint.textContent = '已选 ' + files.length + ' 个文件，超过上限 ' + maxCount + ' 个。';
+        hint.classList.add('text-danger');
+      } else if (total > maxBytes) {
+        hint.textContent = '已选 ' + files.length + ' 个文件（' + mb + ' MB），超过 {{ att_max_mb }} MB 上限。';
+        hint.classList.add('text-danger');
+      } else {
+        hint.textContent = '已选 ' + files.length + ' 个文件，共 ' + mb + ' MB。';
+        hint.classList.remove('text-danger');
+      }
+    });
+  }
+  var form = document.getElementById('send-form');
+  var btn = document.getElementById('send-btn');
+  var btnText = document.getElementById('send-btn-text');
+  if (form && btn) {
+    form.addEventListener('submit', function () {
+      btn.disabled = true;
+      if (btnText) btnText.textContent = '发送中…';
+    });
+  }
+})();
+</script>
+{% endblock %}

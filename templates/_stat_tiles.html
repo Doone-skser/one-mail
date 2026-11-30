@@ -3,12 +3,18 @@
   <a class="stat hover:bg-surface-hover transition-colors" href="/admin/mails">
     <span class="stat__label">{{ icon('inbox') }}邮件总数</span>
     <span class="stat__value">{{ ms.mails }}</span>
-    <span class="stat__sub">{{ ms.boxes }} 个邮箱 · {{ ms.unread }} 封未读</span>
+    <span class="stat__sub">{{ ms.boxes }} 个邮箱 · {{ ms.unread }} 未读 · {{ ms.total_size | fmt_size }}</span>
   </a>
   <a class="stat hover:bg-surface-hover transition-colors" href="/admin/stats">
     <span class="stat__label">{{ icon('mail') }}今日新邮件</span>
     <span class="stat__value">{{ ms.today_mails }}</span>
-    <span class="stat__sub">近 7 天 {{ ms.days | sum(attribute='count') }} 封</span>
+    <span class="stat__sub">
+      较昨日
+      {% if ms.today_delta > 0 %}<span class="text-success font-medium">+{{ ms.today_delta }}</span>
+      {% elif ms.today_delta < 0 %}<span class="text-muted">{{ ms.today_delta }}</span>
+      {% else %}持平{% endif %}
+      · 近 {{ ms.days_count }} 天 {{ ms.period_mails }} 封
+    </span>
   </a>
   <a class="stat hover:bg-surface-hover transition-colors" href="/admin/stats#codes">
     <span class="stat__label">{{ icon('key') }}今日验证码</span>
@@ -18,6 +24,6 @@
   <a class="stat hover:bg-surface-hover transition-colors" href="/admin/links">
     <span class="stat__label">{{ icon('link') }}有效链接</span>
     <span class="stat__value">{{ ls.active }}</span>
-    <span class="stat__sub">共 {{ ls.total }} 条 · 今日访问 {{ ls.today_visits }} 次</span>
+    <span class="stat__sub">共 {{ ls.total }} 条 · 今日 {{ ls.today_visits }} 次 ({{ ls.today_ips }} IP)</span>
   </a>
 </div>

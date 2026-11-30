@@ -5,6 +5,7 @@
 {% set nav = [
   ('/admin/', 'list', '邮箱列表', p == '/admin/' or p.startswith('/admin/mailboxes')),
   ('/admin/mails', 'mail', '邮件管理', p.startswith('/admin/mails')),
+  ('/admin/send', 'send', '发送邮件', p.startswith('/admin/send') or p.startswith('/admin/sent')),
   ('/admin/links', 'link', '链接汇总', p.startswith('/admin/links')),
   ('/admin/stats', 'chart', '数据统计', p.startswith('/admin/stats')),
 ] %}

@@ -1,0 +1,111 @@
+{% extends "admin_base.html" %}
+{% block container_class %}max-w-5xl{% endblock %}
+{% block title %}{{ mail.subject or '(无主题)' }}{% endblock %}
+{% block content %}
+{% include "_toast.html" %}
+
+<div class="flex items-center gap-2 flex-wrap">
+  <a class="button button--sm button--ghost -ml-2 text-muted" href="{{ back }}">{{ icon('arrow-left') }}返回已发邮件</a>
+  <div class="ml-auto flex items-center gap-2">
+    <a class="button button--sm button--secondary" href="{{ url_for('admin_send', resend=mail.id) }}">{{ icon('send') }}再次发送</a>
+    <form method="post" action="{{ url_for('admin_sent_delete') }}"
+          data-title="删除记录" data-ok="删除" data-danger
+          data-confirm="将删除这条发信记录（不会撤回已发出的邮件）。">
+      <input type="hidden" name="csrf" value="{{ session['csrf'] }}">
+      <input type="hidden" name="next" value="{{ back }}">
+      <input type="hidden" name="id" value="{{ mail.id }}">
+      <button class="button button--sm button--danger-soft" type="submit">{{ icon('trash') }}删除记录</button>
+    </form>
+  </div>
+</div>
+
+{% if mail.status != 'sent' %}
+<div class="alert alert--danger mt-3" role="alert">
+  <div class="alert__content">
+    <div class="alert__title">发送失败</div>
+    <div class="alert__description break-all">{{ mail.error or '未知错误' }}</div>
+  </div>
+</div>
+{% endif %}
+
+<section class="card card--default mt-3 p-6 gap-3">
+  <div class="flex items-start gap-2.5 flex-wrap">
+    {% if mail.status == 'sent' %}
+    <span class="chip chip--success mt-0.5"><span class="chip__label">已发送</span></span>
+    {% else %}
+    <span class="chip chip--danger mt-0.5"><span class="chip__label">发送失败</span></span>
+    {% endif %}
+    <h1 class="text-xl font-semibold wrap-anywhere flex-1 min-w-0">{{ mail.subject or '(无主题)' }}</h1>
+  </div>
+  <dl class="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
+    <dt class="text-muted">发件人</dt>
+    <dd class="flex items-center gap-2 flex-wrap">
+      <a class="font-mono hover:underline underline-offset-4 break-all" href="{{ url_for('admin_sent', box=mail.from_addr) }}">{{ mail.from_addr }}</a>
+      {% if note %}<span class="text-xs font-medium text-accent-soft-foreground bg-accent-soft rounded-lg px-2 py-0.5 wrap-anywhere">{{ note }}</span>{% endif %}
+    </dd>
+    <dt class="text-muted">收件人</dt><dd class="break-all">{{ mail.to_addr }}</dd>
+    {% if mail.cc_addr %}<dt class="text-muted">抄送</dt><dd class="break-all">{{ mail.cc_addr }}</dd>{% endif %}
+    {% if mail.bcc_addr %}<dt class="text-muted">密送</dt><dd class="break-all">{{ mail.bcc_addr }}</dd>{% endif %}
+    <dt class="text-muted">时间</dt><dd class="tabular-nums">{{ date }}</dd>
+    {% if mail.sent_by %}<dt class="text-muted">操作人</dt><dd class="font-mono text-xs text-muted break-all">{{ mail.sent_by }}</dd>{% endif %}
+    {% if mail.message_id %}<dt class="text-muted">Message-ID</dt><dd class="font-mono text-xs text-muted break-all">{{ mail.message_id }}</dd>{% endif %}
+  </dl>
+</section>
+
+{% if html_body %}
+<div class="alert alert--default mt-4 items-center" role="status">
+  <div class="alert__content">
+    <div class="alert__title">{% if remote %}远端图片已加载{% else %}远端图片未加载{% endif %}</div>
+    <div class="alert__description">{% if remote %}已放行邮件中的外部图片。{% else %}为保护隐私，默认不加载邮件里的外部图片。{% endif %}</div>
+  </div>
+  {% if remote %}
+  <a class="button button--sm button--tertiary" href="{{ url_for('admin_sent_detail', sid=mail.id, back=back) }}">点击屏蔽</a>
+  {% else %}
+  <a class="button button--sm button--secondary" href="{{ url_for('admin_sent_detail', sid=mail.id, back=back, remote='1') }}">点击加载</a>
+  {% endif %}
+</div>
+{% endif %}
+
+<section class="card card--default mt-4">
+  {% if html_body %}
+  <iframe id="mailframe" class="htmlmail" sandbox="allow-same-origin"
+          srcdoc="{{ html_body }}" title="邮件正文"></iframe>
+  {% elif text_body %}
+  <pre class="mail-text">{{ text_body }}</pre>
+  {% else %}
+  <p class="text-sm text-muted">(此邮件没有正文)</p>
+  {% endif %}
+</section>
+
+{% if atts %}
+<section class="card card--default mt-4 p-6">
+  <h2 class="text-base font-semibold">附件({{ atts | length }})</h2>
+  <ul class="row-list mt-1">
+    {% for a in atts %}
+    <li class="flex items-center gap-3 py-2.5">
+      <span class="text-muted">{{ icon('file', 'size-5') }}</span>
+      <span class="min-w-0 flex-1 text-sm wrap-anywhere">{{ a.filename }}</span>
+      <span class="text-sm whitespace-nowrap text-muted tabular-nums">{{ a.size | fmt_size }}</span>
+      <a class="button button--sm button--tertiary" href="{{ url_for('admin_sent_attachment', sid=mail.id, aid=a.id) }}">下载</a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if html_body %}
+<script>
+(function () {
+  var f = document.getElementById('mailframe');
+  if (!f) return;
+  f.addEventListener('load', function () {
+    try {
+      var h = f.contentDocument && f.contentDocument.documentElement
+                && f.contentDocument.documentElement.scrollHeight;
+      if (h && h > 0) f.style.height = Math.min(Math.max(h + 2, 300), 10000) + 'px';
+    } catch (e) {}
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

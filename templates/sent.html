@@ -1,0 +1,179 @@
+{% extends "admin_base.html" %}
+{% block title %}已发邮件{% endblock %}
+{% block content %}
+{% include "_toast.html" %}
+{% set here = request.full_path.rstrip('?') %}
+
+<form method="get" action="{{ url_for('admin_sent') }}" class="card card--default p-5" role="search">
+  <div class="flex items-center gap-2 flex-wrap">
+    <h1 class="text-lg font-semibold">已发邮件</h1>
+    <span class="text-sm text-muted">共 {{ total_all }} 封</span>
+    <a class="button button--sm button--primary ml-auto" href="{{ url_for('admin_send', **({'from': box} if box else {})) }}">
+      {{ icon('send') }}写邮件
+    </a>
+  </div>
+  <div class="flex gap-2.5 items-center flex-wrap mt-2">
+    <label class="search flex-1 min-w-56">
+      {{ icon('search') }}
+      <input type="search" name="q" value="{{ q }}" placeholder="搜索主题、发件人、收件人、正文…"
+             aria-label="搜索已发邮件">
+    </label>
+    <select name="box" class="select max-w-full sm:max-w-72" aria-label="按发件邮箱筛选">
+      <option value="">全部发件邮箱</option>
+      {% for b in boxes %}
+      {% if box_counts.get(b, 0) > 0 or b == box %}
+      <option value="{{ b }}"{% if b == box %} selected{% endif %}>{{ b }}{% if notes.get(b) %}({{ notes[b] }}){% endif %} · {{ box_counts.get(b, 0) }}</option>
+      {% endif %}
+      {% endfor %}
+    </select>
+    <select name="status" class="select" aria-label="按发送状态筛选">
+      <option value="">全部状态</option>
+      <option value="sent"{% if status_filter == 'sent' %} selected{% endif %}>已发送</option>
+      <option value="failed"{% if status_filter == 'failed' %} selected{% endif %}>发送失败</option>
+    </select>
+    <button class="button button--primary" type="submit">{{ icon('search') }}搜索</button>
+    {% if base_args %}<a class="button button--ghost text-muted" href="{{ url_for('admin_sent') }}">重置</a>{% endif %}
+  </div>
+</form>
+
+<form method="post" action="{{ url_for('admin_sent_delete') }}" id="bulk-form" class="card card--default mt-4 p-0 overflow-hidden">
+  <input type="hidden" name="csrf" value="{{ session['csrf'] }}">
+  <input type="hidden" name="next" value="{{ here }}">
+  <div class="flex items-center gap-3 flex-wrap px-5 py-3 border-b border-separator text-sm">
+    {% if mails %}
+    <label class="check-label">
+      <input type="checkbox" id="select-all" class="check" aria-label="全选本页">本页全选
+    </label>
+    {% endif %}
+    <span class="text-muted">
+      {% if q or box or status_filter %}找到 {{ total }} 封{% else %}共 {{ total }} 封{% endif %}
+    </span>
+    {% if mails %}
+    <button class="button button--sm button--danger-soft ml-auto" type="submit" id="bulk-delete" disabled>
+      {{ icon('trash') }}删除选中<span id="sel-count"></span>
+    </button>
+    {% endif %}
+  </div>
+
+  {% if mails %}
+  <ul class="row-list">
+    {% for m in mails %}
+    {% set view_url = url_for('admin_sent_detail', sid=m.id, back=here) %}
+    <li class="flex gap-3 px-5 py-3.5 hover:bg-surface-hover transition-colors">
+      <input type="checkbox" name="id" value="{{ m.id }}"
+             class="mail-check check mt-1" aria-label="选择这封记录">
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center gap-2 min-w-0">
+          {% if m.status == 'sent' %}
+          <span class="chip chip--success shrink-0"><span class="chip__label">已发送</span></span>
+          {% else %}
+          <span class="chip chip--danger shrink-0"><span class="chip__label">失败</span></span>
+          {% endif %}
+          <a class="min-w-0 truncate font-medium hover:underline underline-offset-4 decoration-muted/50"
+             href="{{ view_url }}" title="{{ m.subject }}">{{ m.subject or '(无主题)' }}</a>
+          {% if m.att_count %}
+          <span class="inline-flex items-center gap-0.5 text-xs text-muted shrink-0" title="{{ m.att_count }} 个附件">
+            {{ icon('paperclip', 'size-3.5') }}{{ m.att_count }}
+          </span>
+          {% endif %}
+          <time class="ml-auto shrink-0 text-xs tabular-nums text-muted">{{ m.date }}</time>
+        </div>
+        <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1.5 text-xs text-muted">
+          <a class="chip chip--default hover:bg-default-hover"
+             href="{{ url_for('admin_sent', box=m.from_addr, q=q or None, status=status_filter or None) }}"
+             title="只看这个发件邮箱">{{ icon('mail', 'size-3') }}<span class="chip__label">{{ m.from_addr }}</span></a>
+          <span class="opacity-60">→</span>
+          <span class="min-w-0 break-all text-foreground/80">{{ m.to_addr }}</span>
+          {% if m.cc_addr %}<span class="opacity-75 break-all">抄送: {{ m.cc_addr }}</span>{% endif %}
+        </div>
+        {% if m.status != 'sent' and m.error %}
+        <div class="mt-1.5 text-xs text-danger break-all">{{ m.error }}</div>
+        {% endif %}
+      </div>
+      <div class="flex flex-col sm:flex-row gap-1.5 shrink-0 items-end sm:items-start">
+        <a class="button button--sm button--tertiary" href="{{ view_url }}" aria-label="查看">{{ icon('eye') }}<span class="max-sm:hidden">查看</span></a>
+        <button class="button button--sm button--danger-soft button--icon-only single-del" type="button"
+                data-id="{{ m.id }}" title="删除记录" aria-label="删除记录">{{ icon('trash') }}</button>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="flex flex-col items-center py-14 text-center">
+    <span class="flex size-14 items-center justify-center rounded-full bg-default text-muted">{{ icon('send', 'size-6') }}</span>
+    <p class="mt-3 text-sm text-muted">
+      {% if q or box or status_filter %}没有匹配的已发邮件，换个筛选条件试试。{% else %}还没有发信记录{% endif %}
+    </p>
+    {% if not (q or box or status_filter) %}
+    <a class="button button--sm button--primary mt-4" href="{{ url_for('admin_send') }}">{{ icon('send') }}发送第一封邮件</a>
+    {% endif %}
+  </div>
+  {% endif %}
+</form>
+
+{% if pages > 1 %}
+<nav class="flex items-center justify-center gap-1.5 mt-5" aria-label="分页">
+  {% if page > 1 %}
+  <a class="button button--sm button--tertiary button--icon-only" href="{{ url_for('admin_sent', page=1, **base_args) }}" aria-label="第一页">«</a>
+  <a class="button button--sm button--tertiary" href="{{ url_for('admin_sent', page=page - 1, **base_args) }}">上一页</a>
+  {% endif %}
+  <span class="px-3 text-sm text-muted tabular-nums">{{ page }} / {{ pages }}</span>
+  {% if page < pages %}
+  <a class="button button--sm button--tertiary" href="{{ url_for('admin_sent', page=page + 1, **base_args) }}">下一页</a>
+  <a class="button button--sm button--tertiary button--icon-only" href="{{ url_for('admin_sent', page=pages, **base_args) }}" aria-label="最后一页">»</a>
+  {% endif %}
+</nav>
+{% endif %}
+
+<form method="post" action="{{ url_for('admin_sent_delete') }}" id="single-del-form" class="hidden">
+  <input type="hidden" name="csrf" value="{{ session['csrf'] }}">
+  <input type="hidden" name="next" value="{{ here }}">
+  <input type="hidden" name="id" value="">
+</form>
+
+<script>
+(function () {
+  var form = document.getElementById('bulk-form');
+  var all = document.getElementById('select-all');
+  var del = document.getElementById('bulk-delete');
+  var cnt = document.getElementById('sel-count');
+  var checks = form.querySelectorAll('.mail-check');
+  function sync() {
+    var n = form.querySelectorAll('.mail-check:checked').length;
+    if (del) del.disabled = n === 0;
+    if (cnt) cnt.textContent = n ? '(' + n + ')' : '';
+    if (all) {
+      all.checked = n > 0 && n === checks.length;
+      all.indeterminate = n > 0 && n < checks.length;
+    }
+  }
+  if (all) all.addEventListener('change', function () {
+    for (var i = 0; i < checks.length; i++) checks[i].checked = all.checked;
+    sync();
+  });
+  form.addEventListener('change', function (e) {
+    if (e.target.classList.contains('mail-check')) sync();
+  });
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var n = form.querySelectorAll('.mail-check:checked').length;
+    if (!n) return;
+    uiConfirm('将删除选中的 ' + n + ' 条发信记录（不会撤回已发出的邮件）。',
+              { title: '删除记录', ok: '删除 ' + n + ' 条', danger: true })
+      .then(function (yes) { if (yes) form.submit(); });
+  });
+  var single = document.getElementById('single-del-form');
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('.single-del');
+    if (!btn) return;
+    uiConfirm('将删除这条发信记录（不会撤回已发出的邮件）。', { title: '删除记录', ok: '删除', danger: true })
+      .then(function (yes) {
+        if (!yes) return;
+        single.querySelector('input[name=id]').value = btn.getAttribute('data-id');
+        single.submit();
+      });
+  });
+  sync();
+})();
+</script>
+{% endblock %}

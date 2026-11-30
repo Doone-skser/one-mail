@@ -1,31 +1,64 @@
 {% extends "pickup_base.html" %}
 {% block title %}{% if view == 'all' %}全部邮件{% else %}验证码邮件{% endif %} - {{ email }}{% endblock %}
 {% block content %}
+<div id="new-mail-banner" class="hidden sticky top-16 z-20 mb-3">
+  <button type="button" id="new-mail-btn"
+          class="button button--primary w-full justify-center shadow-lg">
+    {{ icon('refresh') }}收到新邮件，点击刷新查看
+  </button>
+</div>
+
 <section class="card card--default">
   <div class="card__content gap-4">
-    <div class="flex flex-wrap items-center gap-3">
+    <div class="flex flex-wrap items-center gap-2.5">
       <span class="font-mono text-lg font-semibold break-all">{{ email }}</span>
       <button class="button button--sm button--tertiary copy-btn" type="button" data-code="{{ email }}"
               aria-label="复制邮箱地址">{{ icon('copy') }}复制邮箱</button>
-    </div>
-    <nav class="tabs w-fit" data-orientation="horizontal" aria-label="视图切换">
-      <div class="tabs__list-container">
-        <div class="tabs__list" data-orientation="horizontal">
-          <a class="tabs__tab w-auto gap-1.5 whitespace-nowrap" href="/m/{{ token }}"
-             {% if view == 'all' %}data-selected="true" aria-current="page"{% endif %}>
-            {{ icon('mail') }}全部邮件{% if view == 'all' %}<span class="tabs__indicator"></span>{% endif %}</a>
-          <a class="tabs__tab w-auto gap-1.5 whitespace-nowrap" href="/m/{{ token }}?view=code"
-             {% if view != 'all' %}data-selected="true" aria-current="page"{% endif %}>
-            {{ icon('key') }}验证码{% if view != 'all' %}<span class="tabs__indicator"></span>{% endif %}</a>
-        </div>
-      </div>
-    </nav>
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
-      <span>{% if view == 'all' %}共 {{ total }} 封邮件{% else %}共 {{ total }} 封验证码邮件{% endif %}{% if total and pages > 1 %} · 第 {{ page }} / {{ pages }} 页{% endif %}</span>
-      <span class="chip chip--success chip--soft ml-auto gap-1.5 px-2.5"
-            title="新邮件到达后页面会自动刷新">
-        <span class="live-dot" aria-hidden="true"></span><span class="chip__label">自动收件中</span>
+      {% if remaining %}
+      <span class="chip chip--default sm:ml-auto" title="取件链接有效期">
+        {{ icon('clock', 'size-3.5') }}<span class="chip__label">{{ remaining }}</span>
       </span>
+      {% endif %}
+    </div>
+
+    <div class="flex flex-wrap items-center gap-3">
+      <nav class="tabs w-fit" data-orientation="horizontal" aria-label="视图切换">
+        <div class="tabs__list-container">
+          <div class="tabs__list" data-orientation="horizontal">
+            <a class="tabs__tab w-auto gap-1.5 whitespace-nowrap" href="/m/{{ token }}{% if q %}?q={{ q | urlencode }}{% endif %}"
+               {% if view == 'all' %}data-selected="true" aria-current="page"{% endif %}>
+              {{ icon('mail') }}全部邮件{% if view == 'all' %}<span class="tabs__indicator"></span>{% endif %}</a>
+            <a class="tabs__tab w-auto gap-1.5 whitespace-nowrap" href="/m/{{ token }}?view=code{% if q %}&q={{ q | urlencode }}{% endif %}"
+               {% if view != 'all' %}data-selected="true" aria-current="page"{% endif %}>
+              {{ icon('key') }}验证码{% if view != 'all' %}<span class="tabs__indicator"></span>{% endif %}</a>
+          </div>
+        </div>
+      </nav>
+
+      <form method="get" action="/m/{{ token }}" class="flex flex-1 min-w-44 items-center gap-2" role="search">
+        {% if view != 'all' %}<input type="hidden" name="view" value="code">{% endif %}
+        <label class="search flex-1">
+          {{ icon('search') }}
+          <input type="search" name="q" value="{{ q }}" placeholder="搜索主题、发件人或验证码…" aria-label="搜索邮件">
+        </label>
+        {% if q %}
+        <a class="button button--sm button--ghost text-muted" href="/m/{{ token }}{% if view != 'all' %}?view=code{% endif %}">重置</a>
+        {% endif %}
+      </form>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted">
+      <span>
+        {% if q %}匹配 {{ total }} 封{% elif view == 'all' %}共 {{ total }} 封邮件{% else %}共 {{ total }} 封验证码邮件{% endif %}{% if total and pages > 1 %} · 第 {{ page }} / {{ pages }} 页{% endif %}
+      </span>
+      <div class="ml-auto flex items-center gap-2">
+        <button type="button" id="manual-refresh" class="button button--sm button--ghost text-muted"
+                title="立即刷新收件箱">{{ icon('refresh', 'size-3.5') }}刷新</button>
+        <span class="chip chip--success chip--soft gap-1.5 px-2.5" id="live-status"
+              title="新邮件到达后会自动提示或刷新">
+          <span class="live-dot" aria-hidden="true"></span><span class="chip__label">自动收件中</span>
+        </span>
+      </div>
     </div>
   </div>
 </section>
@@ -33,12 +66,14 @@
 {% if mails %}
 <div id="mail-list" class="mt-4 flex flex-col gap-3">
   {% for m in mails %}
-  {% set newest = loop.first and page == 1 %}
+  {% set newest = loop.first and page == 1 and not q %}
+  {% set rel = m.ts | rel_time %}
   <article class="card card--default{% if newest %} ring-2 ring-accent/40{% endif %}">
     <div class="card__content">
       {% if m.code %}
       <div class="flex flex-wrap items-center gap-3">
-        <span class="code-big">{{ m.code }}</span>
+        <button type="button" class="code-big copy-btn cursor-pointer text-left hover:text-accent transition-colors"
+                data-code="{{ m.code }}" title="点击复制验证码">{{ m.code }}</button>
         <button class="button button--sm button--primary copy-btn" type="button" data-code="{{ m.code }}">{{ icon('copy') }}复制</button>
         {% if m.magic_link %}
         <button class="button button--sm button--secondary copy-btn" type="button" data-code="{{ m.magic_link }}"
@@ -46,11 +81,13 @@
         {% endif %}
         {% if newest %}<span class="chip chip--accent chip--soft ml-auto"><span class="chip__label">最新</span></span>{% endif %}
       </div>
-      <div class="mt-2 flex flex-wrap items-baseline gap-2 text-sm text-muted">
-        <a class="link min-w-0 text-foreground wrap-anywhere"
-           href="/m/{{ token }}/msg/{{ m.key | urlencode }}">{{ m.from }}</a>
-        <span class="min-w-0 wrap-anywhere max-sm:hidden">{{ m.subject }}</span>
-        <time class="whitespace-nowrap tabular-nums sm:ml-auto">{{ m.date }}</time>
+      <div class="mt-2 flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-sm text-muted">
+        <a class="link min-w-0 truncate text-foreground max-w-full"
+           href="/m/{{ token }}/msg/{{ m.key | urlencode }}" title="{{ m.subject }}">{{ m.subject }}</a>
+        <span class="min-w-0 truncate text-xs">{{ m.from }}</span>
+        <time class="whitespace-nowrap tabular-nums text-xs sm:ml-auto" title="{{ m.date }}">
+          {% if rel %}<span class="font-medium text-foreground/80">{{ rel }}</span> · {% endif %}{{ m.date }}
+        </time>
       </div>
       {% else %}
       <div class="flex flex-wrap items-start gap-3">
@@ -63,8 +100,10 @@
         {% if newest %}<span class="chip chip--accent chip--soft ml-auto"><span class="chip__label">最新</span></span>{% endif %}
       </div>
       <div class="mt-1 flex flex-wrap items-baseline gap-2 text-sm text-muted">
-        <span class="min-w-0 wrap-anywhere">{{ m.from }}</span>
-        <time class="whitespace-nowrap tabular-nums sm:ml-auto">{{ m.date }}</time>
+        <span class="min-w-0 wrap-anywhere text-xs sm:text-sm">{{ m.from }}</span>
+        <time class="whitespace-nowrap tabular-nums text-xs sm:ml-auto" title="{{ m.date }}">
+          {% if rel %}<span class="font-medium text-foreground/80">{{ rel }}</span> · {% endif %}{{ m.date }}
+        </time>
       </div>
       {% endif %}
     </div>
@@ -75,11 +114,11 @@
 {% if pages > 1 %}
 <nav id="pagination" class="mt-5 flex items-center justify-center gap-3" aria-label="分页">
   {% if page > 1 %}
-  <a class="button button--sm button--tertiary" href="?view={{ view }}&page={{ page - 1 }}">上一页</a>
+  <a class="button button--sm button--tertiary" href="?view={{ view }}{% if q %}&q={{ q | urlencode }}{% endif %}&page={{ page - 1 }}">上一页</a>
   {% endif %}
   <span class="text-sm text-muted tabular-nums">{{ page }} / {{ pages }}</span>
   {% if page < pages %}
-  <a class="button button--sm button--tertiary" href="?view={{ view }}&page={{ page + 1 }}">下一页</a>
+  <a class="button button--sm button--tertiary" href="?view={{ view }}{% if q %}&q={{ q | urlencode }}{% endif %}&page={{ page + 1 }}">下一页</a>
   {% endif %}
 </nav>
 <div class="mt-5 text-center">
@@ -94,13 +133,16 @@
     <span class="flex size-16 items-center justify-center rounded-full bg-default text-muted">
       {{ icon('mail', 'size-8') }}
     </span>
-    {% if view == 'all' %}
+    {% if q %}
+    <h1 class="mt-4 text-lg font-semibold">没有匹配的邮件</h1>
+    <p class="text-sm text-muted">换个关键词试试，或清空搜索条件。</p>
+    {% elif view == 'all' %}
     <h1 class="mt-4 text-lg font-semibold">收件箱为空</h1>
     <p class="text-sm text-muted">还没有收到任何邮件。</p>
     {% else %}
     <h1 class="mt-4 text-lg font-semibold">没有找到验证码邮件</h1>
     <p class="text-sm text-muted">
-      当前收件箱里没有识别出含验证码的邮件,<br>收到新的验证码邮件后会自动出现在这里。
+      当前收件箱里没有识别出含验证码的邮件，<br>收到新的验证码邮件后会自动出现在这里。
     </p>
     {% endif %}
   </div>
@@ -108,25 +150,63 @@
 {% endif %}
 
 <script>
-// 自动更新:每 2 秒询问 check 接口,只有邮件总数或最新一封变化时才整页刷新;
-// fetch 失败(断网等)静默重试。check 接口按当前视图区分统计口径。
+// 手动刷新按钮
 (function () {
-  var init = { count: {{ total }}, latest: {{ latest | tojson }} };
+  var btn = document.getElementById('manual-refresh');
+  if (btn) btn.addEventListener('click', function () {
+    btn.disabled = true;
+    location.reload();
+  });
+})();
+
+// 自动更新:前台每 2 秒询问 check 接口,切到后台自动暂停、回到前台立即检查;
+// 在页面顶部直接刷新,已向下翻阅时弹出提示条不打断浏览。
+(function () {
+  var init = { count: {{ raw_total }}, latest: {{ latest | tojson }} };
   var checkUrl = '/m/{{ token }}/check{% if view != 'all' %}?view=code{% endif %}';
+  var banner = document.getElementById('new-mail-banner');
+  var bannerBtn = document.getElementById('new-mail-btn');
+  var timer = null;
+  var origTitle = document.title;
+
+  if (bannerBtn) bannerBtn.addEventListener('click', function () { location.reload(); });
+
+  function schedule() {
+    clearTimeout(timer);
+    if (document.visibilityState === 'hidden') return;
+    timer = setTimeout(poll, 2000);
+  }
+
   function poll() {
+    if (document.visibilityState === 'hidden') return;
     fetch(checkUrl, { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
       .then(function (d) {
         if (d.count !== init.count || d.latest !== init.latest) {
-          location.reload();
+          if (window.scrollY < 160 && !{{ 'true' if q else 'false' }}) {
+            location.reload();
+            return;
+          }
+          if (banner) banner.classList.remove('hidden');
+          document.title = '(新邮件) ' + origTitle;
           return;
         }
-        setTimeout(poll, 2000);
+        schedule();
       })
-      .catch(function () { setTimeout(poll, 2000); });
+      .catch(function () { schedule(); });
   }
-  setTimeout(poll, 2000);
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') {
+      clearTimeout(timer);
+      poll();
+    } else {
+      clearTimeout(timer);
+    }
+  });
+  schedule();
 })();
+
 // 接近底部时自动加载下一页;保留普通分页作为无 JS / 旧浏览器回退。
 (function () {
   var list = document.getElementById('mail-list');
@@ -138,6 +218,7 @@
   if (nextPage > totalPages) return;
   var loading = false;
   var observer;
+  var qParam = {{ ('&q=' ~ (q | urlencode)) | tojson if q else '""' }};
   pager.classList.add('hidden');
   more.classList.remove('hidden');
 
@@ -146,7 +227,7 @@
     loading = true;
     more.disabled = true;
     more.textContent = '正在加载…';
-    fetch(location.pathname + '?view={{ view }}&page=' + nextPage,
+    fetch(location.pathname + '?view={{ view }}' + qParam + '&page=' + nextPage,
           { credentials: 'same-origin' })
       .then(function (r) {
         if (!r.ok) throw new Error('load failed');
