@@ -218,7 +218,7 @@
   if (nextPage > totalPages) return;
   var loading = false;
   var observer;
-  var qParam = {{ ('&q=' ~ (q | urlencode)) | tojson if q else '""' }};
+  var qParam = {{ ('&q=' ~ (q | urlencode) if q else '') | tojson }};
   pager.classList.add('hidden');
   more.classList.remove('hidden');
 
