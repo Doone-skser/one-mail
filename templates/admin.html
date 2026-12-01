@@ -82,15 +82,37 @@
 <dialog class="dlg" id="new-link-modal" aria-labelledby="new-link-title">
   <h2 class="dlg__title" id="new-link-title">新增取件链接</h2>
   <button class="dlg-x dlg__close button button--sm button--ghost button--icon-only" type="button" aria-label="关闭">{{ icon('x') }}</button>
-  <form method="post" action="/admin/generate" class="mt-5 flex flex-col gap-4">
+  <form method="post" action="/admin/generate" id="new-link-form" class="mt-5 flex flex-col gap-4">
     <input type="hidden" name="csrf" value="{{ session['csrf'] }}">
     <input type="hidden" name="next" value="/admin/">
-    <label>
-      <span class="field-label">邮箱</span>
-      <select name="email" class="select w-full">
-        {% for b in all_boxes %}<option value="{{ b }}">{{ b }}{% if notes.get(b) %}({{ notes[b] }}){% endif %}</option>{% endfor %}
-      </select>
-    </label>
+    <input type="hidden" name="email" id="new-link-email" value="{{ all_boxes[0] if all_boxes else '' }}" required>
+    <div>
+      <div class="flex items-center justify-between gap-2">
+        <span class="field-label">邮箱</span>
+        <span class="text-xs text-muted mb-1.5 tabular-nums" id="new-link-count">共 {{ all_boxes | length }} 个</span>
+      </div>
+      <div class="search">
+        {{ icon('search') }}
+        <input type="search" id="new-link-search" autocomplete="off" spellcheck="false"
+               placeholder="搜索邮箱地址或备注…" aria-label="搜索要创建链接的邮箱">
+      </div>
+      <div id="new-link-list" role="listbox" aria-label="可选邮箱列表"
+           class="mt-2 max-h-48 overflow-y-auto rounded-2xl bg-default/60 p-1.5 flex flex-col gap-0.5">
+        {% for b in all_boxes %}
+        <button type="button" role="option" data-email="{{ b }}"
+                data-hay="{{ (b ~ ' ' ~ notes.get(b, '')) | lower }}"
+                aria-selected="{{ 'true' if loop.first else 'false' }}"
+                class="new-link-opt flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-sm transition-colors hover:bg-default{% if loop.first %} bg-accent-soft/70 font-medium{% endif %}">
+          <div class="min-w-0 flex-1">
+            <div class="font-mono text-sm truncate">{{ b }}</div>
+            {% if notes.get(b) %}<div class="text-xs text-muted truncate">{{ notes[b] }}</div>{% endif %}
+          </div>
+          <span class="new-link-mark text-xs text-accent shrink-0{% if not loop.first %} hidden{% endif %}">已选</span>
+        </button>
+        {% endfor %}
+        <div id="new-link-empty" class="hidden py-6 text-center text-xs text-muted">没有匹配的邮箱</div>
+      </div>
+    </div>
     <label>
       <span class="field-label">有效期</span>
       <select name="ttl" class="select w-full">
@@ -102,7 +124,7 @@
     </label>
     <div class="dlg__actions mt-2">
       <button class="dlg-x button button--tertiary" type="button">取消</button>
-      <button class="button button--primary" type="submit">创建</button>
+      <button class="button button--primary" type="submit" id="new-link-submit">创建</button>
     </div>
   </form>
 </dialog>
@@ -425,7 +447,69 @@
           });
       });
     }
-    bindModal('new-link-btn', 'new-link-modal', 'select[name=email]');
+    // 新增取件链接弹窗:可按邮箱或备注实时搜索
+    function initNewLinkPicker() {
+      var search = document.getElementById('new-link-search');
+      var hidden = document.getElementById('new-link-email');
+      var list = document.getElementById('new-link-list');
+      var empty = document.getElementById('new-link-empty');
+      var countEl = document.getElementById('new-link-count');
+      var submit = document.getElementById('new-link-submit');
+      if (!search || !hidden || !list) return null;
+      var opts = Array.prototype.slice.call(list.querySelectorAll('.new-link-opt'));
+
+      function selectOpt(opt) {
+        hidden.value = opt ? opt.getAttribute('data-email') : '';
+        if (submit) submit.disabled = !hidden.value;
+        for (var k = 0; k < opts.length; k++) {
+          var on = opts[k] === opt;
+          opts[k].setAttribute('aria-selected', on ? 'true' : 'false');
+          opts[k].classList.toggle('bg-accent-soft/70', on);
+          opts[k].classList.toggle('font-medium', on);
+          var mark = opts[k].querySelector('.new-link-mark');
+          if (mark) mark.classList.toggle('hidden', !on);
+        }
+      }
+
+      function filter() {
+        var q = search.value.trim().toLowerCase();
+        var visible = [];
+        for (var k = 0; k < opts.length; k++) {
+          var hit = !q || opts[k].getAttribute('data-hay').indexOf(q) !== -1;
+          opts[k].classList.toggle('hidden', !hit);
+          if (hit) visible.push(opts[k]);
+        }
+        if (empty) empty.classList.toggle('hidden', visible.length > 0);
+        if (countEl) countEl.textContent = q ? ('匹配 ' + visible.length + ' / ' + opts.length) : ('共 ' + opts.length + ' 个');
+        // 如果当前选中项被过滤掉了,自动选中第一个可见项
+        var curVisible = visible.some(function (o) { return o.getAttribute('data-email') === hidden.value; });
+        if (!curVisible) selectOpt(visible[0] || null);
+      }
+
+      list.addEventListener('click', function (e) {
+        var opt = e.target.closest('.new-link-opt');
+        if (opt) selectOpt(opt);
+      });
+      search.addEventListener('input', filter);
+      search.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        e.preventDefault();
+        var visible = opts.filter(function (o) { return !o.classList.contains('hidden'); });
+        if (!visible.length) return;
+        var idx = visible.findIndex(function (o) { return o.getAttribute('data-email') === hidden.value; });
+        idx = e.key === 'ArrowDown' ? (idx + 1) % visible.length : (idx <= 0 ? visible.length - 1 : idx - 1);
+        selectOpt(visible[idx]);
+        visible[idx].scrollIntoView({ block: 'nearest' });
+      });
+
+      return function reset() {
+        search.value = '';
+        filter();
+        if (opts.length && !hidden.value) selectOpt(opts[0]);
+      };
+    }
+
+    bindModal('new-link-btn', 'new-link-modal', '#new-link-search', initNewLinkPicker());
     bindModal('add-box-btn', 'add-box-modal', 'input[name=local]', initMailboxCheck());
   }
   initAdmin();
