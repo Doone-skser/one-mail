@@ -196,7 +196,7 @@
            text-xs whitespace-nowrap text-overlay-foreground opacity-0 shadow-overlay transition-opacity;
   }
   .bar:hover .bar__tip, .bar:focus-visible .bar__tip { @apply opacity-100; }
-  .meter { @apply h-1.5 w-full overflow-hidden rounded-full bg-default; }
+  .meter { @apply h-2.5 w-full overflow-hidden rounded-full bg-default; }
   .meter > span { @apply block h-full rounded-full bg-accent; }
 
   /* 列表行分隔线 */
