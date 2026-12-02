@@ -19,7 +19,9 @@
 <form method="post" action="{{ url_for('admin_send') }}" enctype="multipart/form-data"
       id="send-form" class="card card--default p-6 gap-4">
   <input type="hidden" name="csrf" value="{{ session['csrf'] }}">
-  <input type="hidden" name="in_reply_to" value="{{ form.in_reply_to }}">
+  <input type="hidden" name="in_reply_to" id="in-reply-to" value="{{ form.in_reply_to }}">
+  <input type="hidden" name="references" id="references" value="{{ form.references }}">
+  <input type="hidden" name="reply_label" id="reply-label" value="{{ form.reply_label }}">
 
   <div>
     <div class="flex items-center justify-between gap-2">
@@ -41,6 +43,15 @@
       </div>
       <div id="from-listbox" role="listbox"
            class="hidden absolute left-0 right-0 z-40 mt-1.5 max-h-64 overflow-y-auto rounded-2xl border border-border bg-overlay p-1.5 text-overlay-foreground shadow-overlay">
+      </div>
+    </div>
+    <div class="mt-2.5 flex flex-wrap items-center gap-2">
+      <button type="button" id="pick-reply-btn" class="button button--sm button--secondary">
+        {{ icon('reply') }}选择某封邮件回复
+      </button>
+      <div id="reply-badge" class="flex min-w-0 flex-1 items-center gap-2 rounded-xl bg-accent-soft/70 px-3 py-1.5 text-xs text-accent-soft-foreground{% if not form.in_reply_to %} hidden{% endif %}">
+        <span class="min-w-0 flex-1 truncate" id="reply-badge-text">正在回复：{{ form.reply_label or form.in_reply_to }}</span>
+        <button type="button" id="clear-reply-btn" class="link text-xs shrink-0">取消关联</button>
       </div>
     </div>
   </div>
@@ -109,6 +120,26 @@
     </button>
   </div>
 </form>
+
+{# 选择某封邮件回复弹窗 #}
+<dialog class="dlg max-w-2xl" id="reply-picker-modal" aria-labelledby="reply-picker-title">
+  <h2 class="dlg__title" id="reply-picker-title">选择要回复的邮件</h2>
+  <button class="dlg-x dlg__close button button--sm button--ghost button--icon-only" type="button" aria-label="关闭">{{ icon('x') }}</button>
+  <p class="mt-1 text-xs text-muted">
+    当前发件邮箱：<span class="font-mono text-foreground" id="reply-picker-box"></span>（选择后自动填入收件人、主题、In-Reply-To / References 线程头和引用正文）
+  </p>
+  <div class="search mt-4">
+    {{ icon('search') }}
+    <input type="search" id="reply-picker-search" autocomplete="off"
+           placeholder="搜索主题、发件人或工单号（如 google / support）…" aria-label="搜索收件箱邮件">
+  </div>
+  <div id="reply-picker-list" class="mt-3 max-h-80 overflow-y-auto rounded-2xl bg-default/50 p-1.5 flex flex-col gap-1">
+    <div class="py-10 text-center text-sm text-muted">加载中…</div>
+  </div>
+  <div class="dlg__actions mt-4">
+    <button class="dlg-x button button--tertiary" type="button">关闭</button>
+  </div>
+</dialog>
 
 <script>
 (function () {
@@ -308,6 +339,140 @@
   }
 
   var toggle = document.getElementById('toggle-cc');
+  // ---------- 选择某封邮件回复 ----------
+  (function () {
+    var openBtn = document.getElementById('pick-reply-btn');
+    var modal = document.getElementById('reply-picker-modal');
+    var boxEl = document.getElementById('reply-picker-box');
+    var qInput = document.getElementById('reply-picker-search');
+    var listEl = document.getElementById('reply-picker-list');
+    var badge = document.getElementById('reply-badge');
+    var badgeText = document.getElementById('reply-badge-text');
+    var clearBtn = document.getElementById('clear-reply-btn');
+    var inReplyTo = document.getElementById('in-reply-to');
+    var refsInput = document.getElementById('references');
+    var labelInput = document.getElementById('reply-label');
+    var toInput = document.getElementById('to-addr');
+    var subjInput = document.getElementById('subject');
+    var bodyInput = document.getElementById('body');
+    if (!openBtn || !modal || !listEl || !hiddenInput) return;
+
+    var reqSeq = 0;
+    var debounce = null;
+
+    function loadMails(q) {
+      var box = hiddenInput.value;
+      if (!box) {
+        listEl.innerHTML = '<div class="py-10 text-center text-sm text-muted">请先选择发件邮箱</div>';
+        return;
+      }
+      var seq = ++reqSeq;
+      listEl.innerHTML = '<div class="py-10 text-center text-sm text-muted">加载中…</div>';
+      var url = '/admin/send/thread-mails?box=' + encodeURIComponent(box) +
+                (q ? '&q=' + encodeURIComponent(q) : '');
+      fetch(url, { credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (seq !== reqSeq) return;
+          var mails = d.mails || [];
+          listEl.innerHTML = '';
+          if (!mails.length) {
+            var empty = document.createElement('div');
+            empty.className = 'py-10 text-center text-sm text-muted';
+            empty.textContent = q ? '没有匹配的收件' : '该邮箱收件箱为空';
+            listEl.appendChild(empty);
+            return;
+          }
+          mails.forEach(function (m) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'flex flex-col gap-0.5 w-full rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-default';
+            var row1 = document.createElement('div');
+            row1.className = 'flex items-baseline gap-2 w-full';
+            var subj = document.createElement('span');
+            subj.className = 'min-w-0 flex-1 truncate text-sm font-medium';
+            subj.textContent = m.subject || '(无主题)';
+            var tm = document.createElement('span');
+            tm.className = 'shrink-0 text-xs text-muted tabular-nums';
+            tm.textContent = (m.rel ? m.rel + ' · ' : '') + m.date;
+            row1.appendChild(subj);
+            row1.appendChild(tm);
+            var row2 = document.createElement('div');
+            row2.className = 'truncate text-xs text-muted w-full';
+            row2.textContent = m.from;
+            btn.appendChild(row1);
+            btn.appendChild(row2);
+            btn.addEventListener('click', function () { pickMail(box, m.key, btn); });
+            listEl.appendChild(btn);
+          });
+        })
+        .catch(function () {
+          if (seq !== reqSeq) return;
+          listEl.innerHTML = '<div class="py-10 text-center text-sm text-danger">加载失败，请重试</div>';
+        });
+    }
+
+    function pickMail(box, key, btn) {
+      btn.disabled = true;
+      fetch('/admin/send/reply-info?box=' + encodeURIComponent(box) + '&key=' + encodeURIComponent(key),
+            { credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (info) {
+          if (info.error) { uiToast(info.error); btn.disabled = false; return; }
+          if (toInput) toInput.value = info.to_addr || '';
+          if (subjInput) subjInput.value = info.subject || '';
+          if (inReplyTo) inReplyTo.value = info.in_reply_to || '';
+          if (refsInput) refsInput.value = info.references || '';
+          var lbl = (info.orig_subject || '(无主题)') + ' (' + (info.orig_from || '') + ')';
+          if (labelInput) labelInput.value = lbl;
+          if (badgeText) badgeText.textContent = '正在回复：' + lbl;
+          if (badge) badge.classList.remove('hidden');
+          if (bodyInput) {
+            // 保留用户在"--- 原邮件 ---"之前已经输入的内容,替换/追加引用正文
+            var cur = bodyInput.value || '';
+            var marker = '\n\n--- 原邮件 ---';
+            var idx = cur.indexOf(marker);
+            var own = (idx >= 0 ? cur.slice(0, idx) : cur).replace(/\s+$/, '');
+            bodyInput.value = own + (info.quote || '');
+          }
+          modal.close();
+          if (bodyInput) {
+            bodyInput.focus();
+            bodyInput.setSelectionRange(0, 0);
+          }
+          uiToast('已关联回复邮件，线程头已自动填入');
+        })
+        .catch(function () {
+          btn.disabled = false;
+          uiToast('获取邮件信息失败');
+        });
+    }
+
+    openBtn.addEventListener('click', function () {
+      if (boxEl) boxEl.textContent = hiddenInput.value || '(未选择)';
+      if (qInput) qInput.value = '';
+      modal.showModal();
+      loadMails('');
+      if (qInput) qInput.focus();
+    });
+
+    if (qInput) {
+      qInput.addEventListener('input', function () {
+        clearTimeout(debounce);
+        debounce = setTimeout(function () { loadMails(qInput.value.trim()); }, 200);
+      });
+    }
+
+    if (clearBtn) {
+      clearBtn.addEventListener('click', function () {
+        if (inReplyTo) inReplyTo.value = '';
+        if (refsInput) refsInput.value = '';
+        if (labelInput) labelInput.value = '';
+        if (badge) badge.classList.add('hidden');
+        uiToast('已取消回复线程关联');
+      });
+    }
+  })();
   var box = document.getElementById('cc-bcc-box');
   if (toggle && box) {
     toggle.addEventListener('click', function () {

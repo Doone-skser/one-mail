@@ -2167,7 +2167,7 @@ def _parse_recipients(raw):
 
 
 def _build_email_message(from_addr, to_list, cc_list, subject, body_type,
-                         body, attachments, in_reply_to=''):
+                         body, attachments, in_reply_to='', references=''):
     """构造标准 RFC 5322 / MIME EmailMessage,返回 (msg, message_id)。
     Bcc 不写入邮件头,仅由 SMTP 信封投递。"""
     msg = EmailMessage()
@@ -2182,7 +2182,9 @@ def _build_email_message(from_addr, to_list, cc_list, subject, body_type,
     msg['Message-ID'] = msg_id
     if in_reply_to:
         msg['In-Reply-To'] = in_reply_to
-        msg['References'] = in_reply_to
+        msg['References'] = references or in_reply_to
+    elif references:
+        msg['References'] = references
     if body_type == 'html':
         plain = strip_html(body).strip() or '(HTML 邮件)'
         msg.set_content(plain)
@@ -2255,6 +2257,99 @@ def _safe_sent_back(value):
     return value if value and value.startswith('/admin/sent') else url_for('admin_sent')
 
 
+def _reply_info_from_file(box, path):
+    """解析收到的邮件,生成回复所需的 To / Subject / In-Reply-To / References / 引用正文。"""
+    with open(path, 'rb') as f:
+        orig = BytesParser(policy=policy.default).parse(f)
+    reply_to = hdr(orig, 'Reply-To') or hdr(orig, 'From')
+    to_addr = parseaddr(reply_to)[1] or reply_to
+    orig_subj = hdr(orig, 'Subject')
+    if orig_subj.lower().startswith('re:'):
+        subj = orig_subj
+    else:
+        subj = 'Re: ' + orig_subj if orig_subj else 'Re: '
+    orig_mid = _sanitize_header(orig.get('Message-ID', ''), 300)
+    orig_refs = _sanitize_header(orig.get('References', ''), 1200)
+    if orig_refs and orig_mid and orig_mid not in orig_refs:
+        refs = (orig_refs + ' ' + orig_mid).strip()[:1500]
+    else:
+        refs = orig_refs or orig_mid
+    t_body, h_body, _ = extract_parts(orig)
+    orig_plain = (msg_plain_text(orig, t_body, h_body) or '').strip()[:4000]
+    orig_date = msg_date(orig, os.path.getmtime(path)).strftime('%Y-%m-%d %H:%M')
+    orig_from = hdr(orig, 'From')
+    quoted = '\n'.join('> ' + ln for ln in orig_plain.splitlines())
+    quote = '\n\n--- 原邮件 ---\n发件人: %s\n日期: %s\n主题: %s\n\n%s' % (
+        orig_from, orig_date, orig_subj or '(无主题)', quoted)
+    return {
+        'from_addr': box,
+        'to_addr': to_addr,
+        'subject': subj,
+        'in_reply_to': orig_mid,
+        'references': refs,
+        'quote': quote,
+        'orig_subject': orig_subj or '(无主题)',
+        'orig_from': orig_from,
+        'orig_date': orig_date,
+    }
+
+
+@app.route('/admin/send/thread-mails')
+def admin_send_thread_mails():
+    """返回指定发件邮箱最近的收件列表(JSON),供发信页选择某封邮件直接回复。"""
+    if not session.get('admin'):
+        return {'error': '登录已失效'}, 401
+    boxes = _admin_boxes()
+    if boxes is None:
+        return {'error': '登录已失效'}, 401
+    box = request.args.get('box', '').strip()
+    if box not in boxes:
+        return {'error': '无效邮箱'}, 400
+    q = request.args.get('q', '').strip().lower()[:100]
+    md = maildir_path(box)
+    if md is None:
+        return {'mails': []}
+    items = []
+    now = time.time()
+    for key, mt, sub in list_messages_sub(md):
+        meta = _mail_meta(md, key, sub, mt)
+        if meta is None:
+            continue
+        if q:
+            hay = ' '.join((meta['subject'], meta['from'], meta['to'])).lower()
+            if q not in hay:
+                continue
+        items.append({
+            'key': key,
+            'subject': meta['subject'],
+            'from': meta['from'] or '(无发件人)',
+            'date': meta['date'],
+            'rel': rel_time(mt, now),
+        })
+        if len(items) >= 40:
+            break
+    return {'mails': items}
+
+
+@app.route('/admin/send/reply-info')
+def admin_send_reply_info():
+    """返回指定邮件的回复预填信息(JSON),含完整 In-Reply-To 与 References 链。"""
+    if not session.get('admin'):
+        return {'error': '登录已失效'}, 401
+    boxes = _admin_boxes()
+    if boxes is None:
+        return {'error': '登录已失效'}, 401
+    box = request.args.get('box', '').strip()
+    key = request.args.get('key', '').strip()
+    if box not in boxes:
+        return {'error': '无效邮箱'}, 400
+    md = maildir_path(box)
+    path = find_message_file(md, key) if md else None
+    if path is None:
+        return {'error': '邮件不存在'}, 404
+    return _reply_info_from_file(box, path)
+
+
 @app.route('/admin/send', methods=['GET', 'POST'])
 def admin_send():
     """管理端写信并发送。支持 ?from= / ?reply_box=&reply_key= / ?resend= 预填。"""
@@ -2277,6 +2372,8 @@ def admin_send():
         'body_type': 'text',
         'body': '',
         'in_reply_to': '',
+        'references': '',
+        'reply_label': '',
     }
     flash_err = session.pop('flash_err', None)
     flash_msg = session.pop('flash_msg', None)
@@ -2292,23 +2389,14 @@ def admin_send():
             md = maildir_path(reply_box)
             path = find_message_file(md, reply_key) if md else None
             if path is not None:
-                with open(path, 'rb') as f:
-                    orig = BytesParser(policy=policy.default).parse(f)
-                form['from_addr'] = reply_box
-                reply_to = hdr(orig, 'Reply-To') or hdr(orig, 'From')
-                form['to_addr'] = parseaddr(reply_to)[1] or reply_to
-                orig_subj = hdr(orig, 'Subject')
-                if orig_subj.lower().startswith('re:'):
-                    form['subject'] = orig_subj
-                else:
-                    form['subject'] = 'Re: ' + orig_subj if orig_subj else 'Re: '
-                form['in_reply_to'] = _sanitize_header(orig.get('Message-ID', ''))
-                t_body, h_body, _ = extract_parts(orig)
-                orig_plain = (msg_plain_text(orig, t_body, h_body) or '').strip()[:4000]
-                orig_date = msg_date(orig, os.path.getmtime(path)).strftime('%Y-%m-%d %H:%M')
-                quoted = '\n'.join('> ' + ln for ln in orig_plain.splitlines())
-                form['body'] = '\n\n--- 原邮件 ---\n发件人: %s\n日期: %s\n主题: %s\n\n%s' % (
-                    hdr(orig, 'From'), orig_date, orig_subj or '(无主题)', quoted)
+                info = _reply_info_from_file(reply_box, path)
+                form['from_addr'] = info['from_addr']
+                form['to_addr'] = info['to_addr']
+                form['subject'] = info['subject']
+                form['in_reply_to'] = info['in_reply_to']
+                form['references'] = info['references']
+                form['body'] = info['quote']
+                form['reply_label'] = '%s (%s)' % (info['orig_subject'], info['orig_from'])
         elif resend_id.isdigit():
             row = get_db().execute(
                 'SELECT * FROM sent_mails WHERE id = ?', (int(resend_id),)
@@ -2341,6 +2429,8 @@ def admin_send():
     form['body_type'] = 'html' if request.form.get('body_type') == 'html' else 'text'
     form['body'] = request.form.get('body', '')
     form['in_reply_to'] = _sanitize_header(request.form.get('in_reply_to', ''), 300)
+    form['references'] = _sanitize_header(request.form.get('references', ''), 1500)
+    form['reply_label'] = _sanitize_header(request.form.get('reply_label', ''), 300)
 
     def _err(msg_text):
         return render_template(
@@ -2385,7 +2475,8 @@ def admin_send():
 
     msg, msg_id = _build_email_message(
         form['from_addr'], to_fmt, cc_fmt, form['subject'],
-        form['body_type'], form['body'], attachments, form['in_reply_to'])
+        form['body_type'], form['body'], attachments,
+        form['in_reply_to'], form['references'])
 
     status = 'sent'
     err_text = ''
